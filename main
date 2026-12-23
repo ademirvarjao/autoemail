@@ -3,8 +3,8 @@
  * AUTO EMAIL - Sistema de Automação de Emails
  * ====================================================================
  * @author Ademir Varjão
- * @version 3.3.0
- * @updated 2026-11-16
+ * @version 3.4.0
+ * @updated 2026-12-23
  * @copyright 2026 Ademir Varjão. Todos os direitos reservados.
  * @license Proprietária — uso somente mediante autorização prévia e expressa,
  * por escrito, de Ademir Varjão. Consulte LICENSE.
@@ -145,7 +145,7 @@ function mostrarUrlRastreamento() {
 function getVariaveisDisponiveis() {
   const dados = getSheetDataComFiltro();
   if (!dados || dados.length === 0) return [];
-  return dados[0].map(header => String(header).replace(/\s+/g, " ").trim());
+  return dados[0].map(header => String(header).replace(/\s+/g, " ").trim()).filter(Boolean);
 }
 
 function contarDestinatarios() {
@@ -157,14 +157,16 @@ function getSheetDataComFiltro() {
   const sheet = getSheetDados();
   const range = sheet.getDataRange();
   const values = range.getValues();
-  if (!sheet.getFilter()) return values;
+  // Linhas totalmente vazias (sobras de formatação) não são contatos.
+  const preenchida = linha => linha.some(valor => String(valor).trim() !== '');
+  if (!sheet.getFilter()) return values.filter((linha, i) => i === 0 || preenchida(linha));
   
   const visibleData = [];
   const startRow = range.getRow();
   visibleData.push(values[0]); 
   
   for (let i = 1; i < values.length; i++) {
-    if (!sheet.isRowHiddenByFilter(startRow + i)) {
+    if (preenchida(values[i]) && !sheet.isRowHiddenByFilter(startRow + i)) {
       visibleData.push(values[i]);
     }
   }
@@ -187,15 +189,34 @@ function getSheetDados() {
 function getPastaTemplates() {
   const NOME_PASTA = "Templates AutoEmail (Sistema)";
   const pastas = DriveApp.getFoldersByName(NOME_PASTA);
-  if (pastas.hasNext()) {
-    return pastas.next();
-  } else {
-    return DriveApp.createFolder(NOME_PASTA);
+  // A busca do Drive pode incluir a lixeira, cujo conteúdo é apagado depois de algum tempo.
+  while (pastas.hasNext()) {
+    const pasta = pastas.next();
+    if (!pasta.isTrashed()) return pasta;
   }
+  return DriveApp.createFolder(NOME_PASTA);
+}
+
+// Nomes como "2026" ou "10/11" podem ter sido convertidos pela planilha em número ou data.
+function nomeTemplate_(valor) {
+  if (valor instanceof Date) return Utilities.formatDate(valor, Session.getScriptTimeZone(), 'dd/MM/yyyy');
+  return String(valor === null || valor === undefined ? '' : valor).trim();
+}
+
+// O apóstrofo inicial faz a planilha guardar o valor como texto, sem convertê-lo em número, data ou fórmula.
+function textoPlanilha_(valor) {
+  const texto = String(valor === null || valor === undefined ? '' : valor);
+  const conversivel = /^\s*['=+\-@]/.test(texto) || /^\s*(true|false|verdadeiro|falso)\s*$/i.test(texto) ||
+    (/\d/.test(texto) && !/^\s*</.test(texto) && !texto.startsWith('DRIVE:'));
+  return conversivel ? "'" + texto : texto;
 }
 
 function salvarNovoTemplate(nomeOriginal, nomeNovo, assunto, html) {
   try {
+    nomeOriginal = nomeTemplate_(nomeOriginal);
+    nomeNovo = nomeTemplate_(nomeNovo);
+    if (!nomeNovo) return { success: false, message: 'Informe um nome para o template.' };
+    html = String(html || '');
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     let sheet = ss.getSheetByName(CONFIG.ABA_TEMPLATES);
     
@@ -213,7 +234,7 @@ function salvarNovoTemplate(nomeOriginal, nomeNovo, assunto, html) {
     const chaveBusca = nomeOriginal ? nomeOriginal : nomeNovo;
 
     for (let i = 1; i < dados.length; i++) {
-      if (dados[i][0] === chaveBusca) { 
+      if (nomeTemplate_(dados[i][0]) === chaveBusca) { 
         linhaParaAtualizar = i + 1;
         conteudoAntigo = String(dados[i][2]);
         break; 
@@ -222,7 +243,8 @@ function salvarNovoTemplate(nomeOriginal, nomeNovo, assunto, html) {
 
     let conteudoFinal = html;
     
-    if (html.length > 45000) {
+    // "DRIVE:" é o marcador interno de arquivo; um corpo que comece assim também vai para o Drive.
+    if (html.length > 45000 || html.startsWith('DRIVE:')) {
       const pasta = getPastaTemplates();
       const nomeSeguro = sanitizeFileName(nomeNovo);
       const timestamp = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyyyMMdd_HHmmss");
@@ -233,7 +255,7 @@ function salvarNovoTemplate(nomeOriginal, nomeNovo, assunto, html) {
     const timestampData = new Date();
     
     if (linhaParaAtualizar > 0) {
-      sheet.getRange(linhaParaAtualizar, 1, 1, 4).setValues([[nomeNovo, assunto, conteudoFinal, timestampData]]);
+      sheet.getRange(linhaParaAtualizar, 1, 1, 4).setValues([[textoPlanilha_(nomeNovo), textoPlanilha_(assunto), textoPlanilha_(conteudoFinal), timestampData]]);
       // Só descarte o arquivo anterior depois de persistir o novo conteúdo.
       if (conteudoAntigo.startsWith("DRIVE:")) {
         try {
@@ -243,7 +265,7 @@ function salvarNovoTemplate(nomeOriginal, nomeNovo, assunto, html) {
       }
       return { success: true, message: `Template "${nomeNovo}" atualizado com sucesso!` };
     } else {
-      sheet.appendRow([nomeNovo, assunto, conteudoFinal, timestampData]);
+      sheet.appendRow([textoPlanilha_(nomeNovo), textoPlanilha_(assunto), textoPlanilha_(conteudoFinal), timestampData]);
       return { success: true, message: `Template "${nomeNovo}" salvo com sucesso!` };
     }
 
@@ -255,20 +277,23 @@ function salvarNovoTemplate(nomeOriginal, nomeNovo, assunto, html) {
 
 function renomearTemplateBackend(nomeAntigo, nomeNovo) {
   try {
+    nomeAntigo = nomeTemplate_(nomeAntigo);
+    nomeNovo = nomeTemplate_(nomeNovo);
+    if (!nomeNovo) return { success: false, message: 'Informe um nome para o template.' };
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     const sheet = ss.getSheetByName(CONFIG.ABA_TEMPLATES);
     if (!sheet) throw new Error('Base de templates não encontrada.');
     
     const dados = sheet.getDataRange().getValues();
-    const existe = dados.some((row, index) => index > 0 && String(row[0]).trim() === nomeNovo.trim());
+    const existe = dados.some((row, index) => index > 0 && nomeTemplate_(row[0]) === nomeNovo);
     
     if (existe) {
        return { success: false, message: "Já existe um template com esse nome." };
     }
 
     for (let i = 1; i < dados.length; i++) {
-      if (String(dados[i][0]).trim() === String(nomeAntigo).trim()) { 
-        sheet.getRange(i + 1, 1).setValue(nomeNovo);
+      if (nomeTemplate_(dados[i][0]) === nomeAntigo) { 
+        sheet.getRange(i + 1, 1).setValue(textoPlanilha_(nomeNovo));
         sheet.getRange(i + 1, 4).setValue(new Date()); 
         return { success: true, message: "Template renomeado com sucesso!" };
       }
@@ -283,7 +308,7 @@ function listarMeusTemplates() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const sheet = ss.getSheetByName(CONFIG.ABA_TEMPLATES);
   if (!sheet) return [];
-  return sheet.getDataRange().getValues().slice(1).map(row => row[0]).filter(nome => nome);
+  return sheet.getDataRange().getValues().slice(1).map(row => nomeTemplate_(row[0])).filter(nome => nome);
 }
 
 function carregarTemplateEspecifico(nome) {
@@ -294,7 +319,7 @@ function carregarTemplateEspecifico(nome) {
     if (!sheet) throw new Error('Base de templates não encontrada.');
     
     const dados = sheet.getDataRange().getValues();
-    const templateRow = dados.slice(1).find(row => String(row[0]).trim() === String(nome).trim());
+    const templateRow = dados.slice(1).find(row => nomeTemplate_(row[0]) === nomeTemplate_(nome));
     
     if (templateRow) {
       let corpo = String(templateRow[2] || '');
@@ -304,7 +329,9 @@ function carregarTemplateEspecifico(nome) {
           const id = corpo.split(":")[1];
           corpo = DriveApp.getFileById(id).getBlob().getDataAsString();
         } catch (err) {
-          corpo = "<p style='color:red'>Erro: O arquivo deste template foi deletado do Google Drive.</p>";
+          // Nunca devolva o erro como corpo: ele poderia ser enviado aos contatos ou salvo por cima do template.
+          console.error(err);
+          return { success: false, message: `Não foi possível abrir o arquivo deste template no Google Drive. Verifique se ele foi excluído ou se falta permissão. Assunto salvo: "${templateRow[1] || ''}"` };
         }
       }
 
@@ -329,17 +356,17 @@ function excluirTemplate(nome) {
 
   const dados = sheet.getDataRange().getValues();
   for (let i = 1; i < dados.length; i++) {
-    if (dados[i][0] === nome) { 
+    if (nomeTemplate_(dados[i][0]) === nomeTemplate_(nome)) {
       const conteudo = String(dados[i][2]);
-      
+      sheet.deleteRow(i + 1);
+
+      // Só descarte o arquivo depois de remover a linha que aponta para ele.
       if (conteudo.startsWith("DRIVE:")) {
         try {
           const id = conteudo.split(":")[1];
           DriveApp.getFileById(id).setTrashed(true);
         } catch(e) {}
       }
-
-      sheet.deleteRow(i + 1);
       return { success: true }; 
     }
   }
@@ -354,13 +381,14 @@ function exportarTemplatesLista(nomesArray) {
   try {
       const ss = SpreadsheetApp.getActiveSpreadsheet();
       const sheet = ss.getSheetByName(CONFIG.ABA_TEMPLATES);
-      if (!sheet) return { success: true, data: [] };
+      if (!sheet) return { success: true, data: [], falhas: [] };
       
       const dados = sheet.getDataRange().getValues();
       const templates = [];
+      const falhas = [];
       
       for(let i = 1; i < dados.length; i++) {
-         const nomeAtual = String(dados[i][0]);
+         const nomeAtual = nomeTemplate_(dados[i][0]);
          if (nomesArray.includes(nomeAtual)) {
              let corpo = String(dados[i][2]);
              
@@ -369,6 +397,7 @@ function exportarTemplatesLista(nomesArray) {
                      const id = corpo.split(":")[1];
                      corpo = DriveApp.getFileById(id).getBlob().getDataAsString();
                  } catch(e) {
+                     falhas.push(nomeAtual);
                      continue;
                  }
              }
@@ -380,7 +409,7 @@ function exportarTemplatesLista(nomesArray) {
              });
          }
       }
-      return { success: true, data: templates };
+      return { success: true, data: templates, falhas: falhas };
   } catch (e) {
       return { success: false, message: e.message };
   }
@@ -392,7 +421,7 @@ function importarTemplatesGeral(listaTemplates) {
      let adicionados = 0;
      for(let t of listaTemplates) {
         if(t && typeof t.nome === 'string' && t.nome.trim() && typeof t.corpo === 'string' && t.corpo) {
-           const resultado = salvarNovoTemplate(t.nome, t.nome, t.assunto || '', t.corpo);
+           const resultado = salvarNovoTemplate(t.nome, t.nome, String(t.assunto || ''), t.corpo);
            if (!resultado.success) {
              throw new Error(`${adicionados} templates importados antes da falha. ${resultado.message}`);
            }
@@ -411,7 +440,8 @@ function importarTemplatesGeral(listaTemplates) {
 
 function enviarEmailTeste(html, assunto, destinatario, anexosBase64, imagensInline) {
   try {
-    if (!destinatario || !destinatario.includes('@')) throw new Error("E-mail de teste inválido.");
+    destinatario = String(destinatario || '').trim();
+    if (!destinatario.includes('@')) throw new Error("E-mail de teste inválido.");
     
     const dados = getSheetDataComFiltro();
     let corpoFinal = html;
@@ -439,7 +469,7 @@ function enviarEmailTeste(html, assunto, destinatario, anexosBase64, imagensInli
       options.inlineImages = prepararBlobsInline(imagensInline);
     }
 
-    GmailApp.sendEmail(destinatario, `[TESTE] ${assuntoFinal}`, "Seu cliente de email não suporta HTML.", options);
+    GmailApp.sendEmail(destinatario, `[TESTE] ${assuntoFinal}`, htmlParaTexto_(htmlTeste), options);
     return { success: true, message: `✅ Teste enviado com sucesso para: ${destinatario}` };
   } catch (e) { 
     return { success: false, message: `Erro no envio de teste: ${e.message}` };
@@ -474,11 +504,21 @@ function comLockEnvio_(callback) {
   }
 }
 
+function separarEmails_(valor) {
+  return String(valor || '').split(/[;,\r\n]+/).map(e => e.trim()).filter(Boolean);
+}
+
 function destinatariosDaLinha_(valor, ccGlobal) {
-  const emails = String(valor || '').split(/[;,]/).map(e => e.trim()).filter(isValidEmail);
+  const emails = separarEmails_(valor).filter(isValidEmail);
   if (!emails.length) return { para: '', cc: [], quantidade: 0 };
-  const cc = [...new Set([...emails.slice(1), ...ccGlobal])];
-  // Conta conservadora: o Gmail pode descontar também endereços repetidos entre Para e CC.
+  // Cada endereço entra uma única vez por mensagem, sem diferenciar maiúsculas.
+  const vistos = new Set([emails[0].toLowerCase()]);
+  const cc = [...emails.slice(1), ...ccGlobal].filter(email => {
+    const chave = email.toLowerCase();
+    if (vistos.has(chave)) return false;
+    vistos.add(chave);
+    return true;
+  });
   return { para: emails[0], cc: cc, quantidade: 1 + cc.length };
 }
 
@@ -505,7 +545,9 @@ function executarEnvioEmMassa(htmlFinal, assuntoFinal, ccGlobalString, anexosBas
     if (!dados || dados.length < 2) return { success: false, message: 'Nenhuma linha visível para envio.' };
     const indexEmail = identificarColunaEmail(dados[0]);
     if (indexEmail === -1) return { success: false, message: 'Erro: Coluna "Email" ou "E-mail" não encontrada.' };
-    const cc = String(ccGlobalString || '').split(/[,;]/).map(e => e.trim()).filter(isValidEmail);
+    const cc = separarEmails_(ccGlobalString);
+    const ccInvalidos = cc.filter(e => !isValidEmail(e));
+    if (ccInvalidos.length) return { success: false, message: 'Nada foi enviado. Corrija o CC Global, há endereço inválido: ' + ccInvalidos.join(', ') };
     const quantidade = dados.slice(1).reduce((total, linha) => total + destinatariosDaLinha_(linha[indexEmail], cc).quantidade, 0);
     const cota = MailApp.getRemainingDailyQuota();
     if (quantidade > cota) return { success: false, message:
@@ -610,7 +652,7 @@ function processarLote_(job) {
     job.emVoo = i;
     salvarEnvio_(job); // Antes de chamar o Gmail, nunca depois.
     try {
-      GmailApp.sendEmail(dest.para, assunto, 'Email em formato HTML.', options);
+      GmailApp.sendEmail(dest.para, assunto, htmlParaTexto_(corpo), options);
     } catch (e) {
       // Até um erro de rede pode ocorrer após o Gmail aceitar a mensagem.
       return respostaEnvio_(job, true, `Tentativa interrompida no registro visível ${i + 1} (${dest.para}): ` + String(e.message).slice(0, 250) +
@@ -693,7 +735,7 @@ function registrarEnvioIndividual(id, destinatarios, empresa, assunto, status) {
   }
   
   const dataHora = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "dd/MM/yyyy HH:mm:ss");
-  sheet.appendRow([dataHora, destinatarios, empresa, assunto, status, "", "", id]);
+  sheet.appendRow([dataHora, destinatarios, textoPlanilha_(empresa), textoPlanilha_(assunto), status, "", "", id]);
 }
 
 function registrarLogBatch(assunto, total, sucessos, erros, detalhesArray) {
@@ -710,7 +752,7 @@ function registrarLogBatch(assunto, total, sucessos, erros, detalhesArray) {
   
   const dataHora = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "dd/MM/yyyy HH:mm:ss");
   const detalhesStr = detalhesArray.length > 0 ? detalhesArray.join(' | ') : "Sem erros";
-  sheet.appendRow([dataHora, assunto, total, sucessos, erros, detalhesStr]);
+  sheet.appendRow([dataHora, textoPlanilha_(assunto), total, sucessos, erros, detalhesStr]);
   
   const lastRow = sheet.getLastRow();
   const corFundo = erros > 0 ? CONFIG.CORES_LOG.ERRO : CONFIG.CORES_LOG.SUCESSO;
@@ -732,14 +774,16 @@ function gerarPreview(htmlEditor, assuntoEditor, index) {
     const linha = dados[safeIndex + 1]; 
     
     const indexEmail = identificarColunaEmail(cabecalhos);
-    const celulaEmail = (indexEmail !== -1) ? String(linha[indexEmail]) : "";
-    const emails = celulaEmail.split(/[;,]/).map(e => e.trim());
+    // Mesma regra do envio: o preview não pode mostrar um destinatário que seria ignorado.
+    const celulaEmail = (indexEmail !== -1) ? String(linha[indexEmail]).trim() : "";
+    const dest = destinatariosDaLinha_(celulaEmail, []);
 
     return {
       index: safeIndex,
       total: dados.length - 1,
-      para: (emails.length > 0 && emails[0] !== "") ? emails[0] : (indexEmail === -1 ? '⚠️ Coluna Email não encontrada' : 'Vazio'),
-      cc: emails.length > 1 ? emails.slice(1).join(', ') : '-',
+      para: dest.para || (indexEmail === -1 ? '⚠️ Coluna Email não encontrada'
+        : celulaEmail ? `⚠️ Nenhum e-mail válido: ${celulaEmail}` : 'Vazio'),
+      cc: dest.cc.join(', ') || '-',
       htmlPreview: personalizarTexto(htmlEditor, cabecalhos, linha),
       assuntoPreview: personalizarTexto(assuntoEditor, cabecalhos, linha)
     };
@@ -748,17 +792,41 @@ function gerarPreview(htmlEditor, assuntoEditor, index) {
   }
 }
 
+// Compara cabeçalhos e variáveis sem depender de marcação, entidades HTML, quebras de linha ou espaços extras.
+// O painel tem uma função equivalente (normalizarChave); mantenha as duas iguais.
+function normalizarChave_(texto) {
+  return String(texto).replace(/<[^>]+>/g, "")
+    .replace(/&nbsp;/gi, " ").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"').replace(/&#39;/g, "'").replace(/&amp;/gi, "&")
+    .replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+}
+
+// Alternativa em texto puro para clientes sem HTML; reduz também sinais de spam.
+function htmlParaTexto_(html) {
+  const texto = String(html || '')
+    .replace(/<(style|script|head|title)\b[\s\S]*?<\/\1>/gi, '')
+    .replace(/<a\b[^>]*?href="(https?:[^"]+)"[^>]*>([\s\S]*?)<\/a>/gi, (_, url, rotulo) =>
+      rotulo.replace(/<[^>]+>/g, '').trim() === url ? url : `${rotulo} (${url})`)
+    .replace(/\s+/g, ' ')
+    .replace(/<br\b[^>]*>|<\/(p|div|li|tr|h[1-6]|table|ul|ol)>/gi, '\n')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/gi, ' ').replace(/&lt;/gi, '<').replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"').replace(/&#39;/g, "'").replace(/&amp;/gi, '&')
+    .replace(/[ \t]*\n[ \t]*/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  return texto || 'Email em formato HTML.';
+}
+
 function personalizarTexto(texto, cabecalhos, linha) {
   if (!texto) return "";
   const mapaColunas = Object.create(null);
   
   cabecalhos.forEach((header, index) => {
-    const chaveLimpa = String(header).replace(/<[^>]+>/g, "").trim().toLowerCase();
+    const chaveLimpa = normalizarChave_(header);
     mapaColunas[chaveLimpa] = index;
   });
   
   return texto.replace(/\{\{([\s\S]+?)\}\}/g, (match, conteudo) => {
-    const chave = conteudo.replace(/<[^>]+>/g, "").replace(/&nbsp;/gi, " ").trim().toLowerCase();
+    const chave = normalizarChave_(conteudo);
     const index = mapaColunas[chave];
 
     if (index !== undefined) {

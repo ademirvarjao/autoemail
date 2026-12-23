@@ -1,8 +1,8 @@
-# 📧 Auto Email — v3.3.0
+# 📧 Auto Email — v3.4.0
 
 Automação de e-mails personalizados integrada ao Google Sheets, desenvolvida por **Ademir Varjão**. O projeto usa Google Apps Script para compor mensagens HTML, gerenciar templates, enviar mensagens pelo Gmail em lotes retomáveis e registrar os resultados na planilha.
 
-**Versão:** 3.3.0 · **Atualização:** 16/11/2026
+**Versão:** 3.4.0 · **Atualização:** 23/12/2026
 
 **Licença proprietária:** todos os direitos reservados. Uso somente mediante autorização prévia e expressa, por escrito, de Ademir Varjão. Consulte [LICENSE](LICENSE).
 
@@ -31,8 +31,9 @@ Automação de e-mails personalizados integrada ao Google Sheets, desenvolvida p
 - Editor HTML com formatação de texto, cores, alinhamento, listas e links.
 - Personalização do assunto e do corpo com variáveis, como `{{ Nome }}` e `{{ Valor }}`.
 - Inserção de imagens, ajuste manual de largura e conversão das imagens em Base64 para imagens inline via CID no envio. A exibição ainda depende do cliente de e-mail.
-- Múltiplos destinatários por célula, separados por vírgula ou ponto e vírgula: o primeiro vai em **Para** e os demais em **CC**.
-- CC global aplicado a cada mensagem.
+- Múltiplos destinatários por célula, separados por vírgula, ponto e vírgula ou quebra de linha: o primeiro válido vai em **Para** e os demais em **CC**.
+- CC global aplicado a cada mensagem, sem repetir endereços já presentes nela. Um endereço inválido no campo impede o disparo e é informado.
+- Versão alternativa em texto puro gerada a partir do HTML para clientes que não exibem HTML.
 - Anexos compartilhados por todas as mensagens do disparo: até **10 MB por arquivo** e **20 MB no total**, conforme os limites locais do painel. Limites adicionais do Google ainda se aplicam, inclusive para imagens inline.
 - Importação da assinatura da conta Gmail principal, mediante ativação do serviço avançado Gmail.
 - Pré-visualização com navegação entre registros e envio de teste para um endereço informado.
@@ -54,6 +55,7 @@ Automação de e-mails personalizados integrada ao Google Sheets, desenvolvida p
 | `LICENSE` | Condições de uso e reserva de direitos autorais. |
 | `tests/*.test.cjs` | Testes automatizados com simulação dos serviços Google. |
 | `tests/browser-preview.cjs` | Teste opcional do preview em Chromium. |
+| `tests/browser-editor.cjs` | Teste opcional do editor e das confirmações em Chromium. |
 
 Os arquivos `main` e `painel` não têm extensão neste repositório. Não é necessário renomeá-los para copiar o conteúdo ao editor do Apps Script. Os testes não devem ser copiados para lá.
 
@@ -125,7 +127,7 @@ No editor do Apps Script, abra **Serviços > +**, adicione **Gmail API** e mante
 Leia primeiro [Rastreamento e limitações](#rastreamento-e-limitações).
 
 1. Acesse **Implantar > Nova implantação > App da Web**.
-2. Use uma descrição como **Auto Email v3.3.0**.
+2. Use uma descrição como **Auto Email v3.4.0**.
 3. Configure **Executar como: Eu**, usando a conta autorizada responsável pela implantação.
 4. Configure **Quem pode acessar: Qualquer pessoa**, se essa opção for permitida pela organização. O endpoint precisa receber requisições sem login.
 5. Implante e copie a URL terminada em `/exec` para a propriedade de script `URL_WEB_APP` ou para `CONFIG.URL_WEB_APP`.
@@ -139,7 +141,7 @@ O item **🛠️ Configurar Rastreamento (1ª vez)** do menu mostra a URL config
 
 Confira a aba de dados antes de abrir o painel. O sistema respeita linhas ocultas por um **filtro comum do Google Sheets** usando `isRowHiddenByFilter`.
 
-**Atenção:** linhas ocultas manualmente não são excluídas pelo código. Não presuma suporte a visualizações de filtro; valide a seleção antes do envio. A confirmação do painel conta linhas, não endereços individuais.
+**Atenção:** linhas ocultas manualmente não são excluídas pelo código. Não presuma suporte a visualizações de filtro; valide a seleção antes do envio. Linhas totalmente vazias são ignoradas. A confirmação do painel conta linhas, não endereços individuais.
 
 ### 2. Compor e personalizar
 
@@ -150,15 +152,15 @@ Olá {{ Nome }},
 O valor referente à empresa {{ Empresa }} é {{ Valor }}.
 ```
 
-A correspondência ignora maiúsculas/minúsculas e espaços nas extremidades. Prefira cabeçalhos únicos e nomes consistentes; acentos, pontuação e espaços internos podem fazer diferença. Variáveis não encontradas usam o fallback configurado. Datas são personalizadas como `dd/MM/yyyy`; outros valores seguem a leitura da planilha, não necessariamente sua formatação visual.
+A correspondência ignora maiúsculas/minúsculas e espaços nas extremidades. Prefira cabeçalhos únicos e nomes consistentes; acentos e pontuação fazem diferença; quebras de linha e espaços repetidos no cabeçalho, não. Variáveis não encontradas usam o fallback configurado e são listadas na confirmação do disparo. Datas são personalizadas como `dd/MM/yyyy`; outros valores seguem a leitura da planilha, não necessariamente sua formatação visual.
 
 Adicione anexos, imagens e assinatura conforme necessário. Aguarde a leitura dos anexos terminar antes de enviar. Para redimensionar uma imagem inserida, clique nela e informe uma largura, como `300px` ou `50%`.
 
 ### 3. Gerenciar templates
 
-- **+ Novo:** solicita um nome e salva assunto e corpo. Usar um nome já existente atualiza o template correspondente.
+- **+ Novo:** solicita um nome e salva assunto e corpo. Usar um nome já existente atualiza o template correspondente, após confirmação.
 - **Salvar alterações:** o botão de disquete atualiza o template carregado.
-- **Carregar, renomear e excluir:** passe o mouse sobre um template para acessar os ícones.
+- **Carregar, renomear e excluir:** passe o mouse sobre um template para acessar os ícones. Se houver alterações não salvas no editor, o painel pede confirmação antes de carregar.
 - **Exportar:** marque os templates desejados e baixe `templates_autoemail.json`.
 - **Importar:** selecione um JSON exportado pelo sistema e confirme a substituição de nomes existentes. A operação não é transacional: se ocorrer uma falha, templates importados antes dela permanecem salvos.
 
@@ -229,7 +231,7 @@ Uma aba oculta **não é um controle de acesso**. Gerencie as permissões da pla
 ### Conteúdo e responsabilidade de uso
 
 - O preview usa `sandbox="allow-same-origin"`, sem `allow-scripts`, e uma política CSP. Mantém o ajuste de altura, imagens e estilos, mas bloqueia scripts/eventos, formulários, pop-ups e navegação da página principal.
-- Esse isolamento se aplica ao **preview**, não é uma sanitização universal do editor. Importe templates e assinaturas somente de fontes confiáveis. Scripts e formulários não fazem parte da composição de e-mail suportada.
+- Esse isolamento se aplica ao **preview**, não é uma sanitização universal do editor. Ao carregar templates e assinaturas, o editor remove scripts, eventos e quadros incorporados, que os e-mails não suportam. Importe templates e assinaturas somente de fontes confiáveis. Scripts e formulários não fazem parte da composição de e-mail suportada.
 - Imagens e estilos remotos podem gerar requisições de rede. O painel também referencia a biblioteca de ícones Material Icons do Google Fonts.
 - Use somente listas de contatos com base legal apropriada, respeitando a LGPD, as políticas do Google e as regras da organização. Defina retenção, acesso e descarte dos dados, inclusive na lixeira.
 - CC expõe os endereços aos demais destinatários daquela mensagem; o sistema não oferece envio em CCO.
@@ -240,7 +242,7 @@ Uma aba oculta **não é um controle de acesso**. Gerencie as permissões da pla
 2. Atualize **`main` e `painel` juntos** no Apps Script. Não misture versões do servidor e da interface.
 3. Revise o `CONFIG`, preservando os nomes das abas existentes e usando a URL correta da instalação. Não sobrescreva inadvertidamente configurações personalizadas com os valores do repositório.
 4. Se houver Web App, acesse **Implantar > Gerenciar implantações**, edite a implantação e publique uma **nova versão**, mantendo a URL configurada quando aplicável.
-5. Recarregue a planilha, reautorize os serviços se solicitado e verifique **Sobre**, que deve mostrar **3.3.0**.
+5. Recarregue a planilha, reautorize os serviços se solicitado e verifique **Sobre**, que deve mostrar **3.4.0**.
 6. Valide com poucos contatos controlados: variáveis, filtro, CC, anexo, imagem, teste e fechamento/reabertura do painel.
 
 **Um merge no GitHub não atualiza a instalação no Apps Script.**
@@ -252,7 +254,7 @@ Uma aba oculta **não é um controle de acesso**. Gerencie as permissões da pla
 | Menu não aparece | Recarregue a planilha; confirme que o script está vinculado a ela e execute `onOpen`, se necessário. |
 | Coluna de e-mail não encontrada | Use `Email`, `E-mail` ou `E mail` na linha 1 da aba selecionada. |
 | Nenhuma linha disponível ou dados incorretos | Confira `ABA_DADOS`, a aba ativa e o filtro comum. Ocultação manual não exclui linhas. |
-| Variável não substituída | Confira o nome do cabeçalho, acentos, pontuação e espaços internos. Variável ausente usa o fallback. |
+| Variável não substituída | Confira o nome do cabeçalho, acentos e pontuação. Variável ausente usa o fallback. |
 | Importação da assinatura falha | Adicione o serviço avançado Gmail API, com identificador `Gmail`, e revise as permissões. |
 | Leitura de anexos pendente | Aguarde terminar ou selecione novamente os arquivos que falharam. Respeite os limites locais e os do Google. |
 | Template grande não salva ou não carrega | Confira as permissões do Drive e a existência do arquivo associado. Não exclua os arquivos da pasta de templates manualmente. |
@@ -274,18 +276,30 @@ node --test tests/*.test.cjs
 
 Os testes simulam serviços Google e cobrem templates, importação, personalização, anexos, cota, lotes, falhas, retomada, cancelamento, rastreamento e preservação da marcação/CSS. Não enviam mensagens reais e não substituem a validação integrada no Apps Script.
 
-### Teste opcional de preview em Chromium
+### Testes opcionais em Chromium
 
 Requer bibliotecas de sistema compatíveis com Chromium:
 
 ```sh
 npm install --no-save --package-lock=false playwright-core@1.65.1 @sparticuz/chromium@153.0.0
 node tests/browser-preview.cjs
+node tests/browser-editor.cjs
 ```
 
-Verifica bloqueio de scripts/eventos e formulários, imagens, estilos, altura automática e recuperação após erro. São dependências **locais de teste**; não as copie para o Apps Script. Caso o navegador não inicie por falta de uma biblioteca nativa, prepare o ambiente de teste antes de executar novamente.
+O primeiro verifica bloqueio de scripts/eventos e formulários, imagens, estilos, altura automática e recuperação após erro. O segundo verifica cursor, links, imagens, templates, confirmações e progresso do envio. São dependências **locais de teste**; não as copie para o Apps Script. Caso o navegador não inicie por falta de uma biblioteca nativa, prepare o ambiente de teste antes de executar novamente.
 
 ## Histórico de versões
+
+### 3.4.0 — 23/12/2026
+
+Nenhuma função ou recurso foi removido, e o visual do painel é o mesmo.
+
+- **Templates:** nomes como `2026`, `10/11` ou `Dezembro 2026` não são mais convertidos em número ou data, o que duplicava ou impedia excluir o template; arquivo ausente no Drive gera um aviso em vez de colocar o texto do erro no corpo do e-mail; a pasta do sistema na lixeira não é reutilizada; a exclusão só descarta o arquivo depois de remover o registro; a exportação informa os templates que não puderam ser lidos.
+- **Variáveis:** cabeçalhos com quebra de linha, espaços repetidos ou `&` passam a funcionar; a confirmação do disparo avisa sobre variáveis sem coluna correspondente.
+- **Destinatários:** linhas vazias são ignoradas; o preview mostra os mesmos endereços que o envio usará; CC sem duplicidade; CC global inválido é informado; endereços na mesma célula aceitam quebra de linha.
+- **Editor:** variáveis, links e imagens entram na posição do cursor; links sem `https://` são completados; largura de imagem aceita apenas o número; confirmação antes de perder texto não salvo ou substituir um template.
+- **Envio:** progresso visível no painel e versão em texto puro com o conteúdo da mensagem.
+- **Segurança:** scripts e eventos de templates e assinaturas não são executados no painel; templates importados não podem apontar para outros arquivos do Drive.
 
 ### 3.3.0 — 16/11/2026
 
