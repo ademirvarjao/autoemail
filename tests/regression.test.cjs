@@ -198,11 +198,11 @@ test('falha ao carregar variáveis usa o tratamento de erro existente', () => {
 });
 
 
-test('layout original preservado: CSS e marcação, exceto atributos invisíveis de segurança do iframe', () => {
+test('layout aprovado (v3.4.1) preservado: CSS e marcação, exceto atributos invisíveis de segurança do iframe', () => {
   const { createHash } = require('node:crypto');
   const hash = text => createHash('sha256').update(text).digest('hex');
-  assert.equal(hash(painel.match(/<style>[\s\S]*?<\/style>/)[0]), '768ffa4f1bf788cd8ec0e5d34adc2e76be02d867754b17f2df832a8099c1cf73');
-  assert.equal(hash(painel.split('<script>')[0].replace(' sandbox="allow-same-origin" referrerpolicy="no-referrer"', '')), 'bfc044a314d310ffb1ce7f2120e3c7d480a736711c23520a2ac218558bd2343f');
+  assert.equal(hash(painel.match(/<style>[\s\S]*?<\/style>/)[0]), '900b259b4bcc6a43a653fdeae6971cd4788936df4ac9bf6c121ab542e4ea32b1');
+  assert.equal(hash(painel.split('<script>')[0].replace(' sandbox="allow-same-origin" referrerpolicy="no-referrer"', '')), '8895624b8e6191bebe5baedff92e6f7494fd1f5b7c0327ecdc2861c90ce7c98c');
 });
 
 test('painel continua automaticamente apenas lotes normais; respeita pausa e falhas', () => {

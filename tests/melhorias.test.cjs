@@ -202,3 +202,27 @@ test('variáveis desconhecidas são detectadas com a mesma regra do servidor', (
     assert.equal(context.normalizarChave(t), servidor.normalizarChave_(t));
   }
 });
+
+test('painel abre no último tamanho medido, sempre dentro de limites seguros', () => {
+  const props = new Map();
+  let aberto;
+  const { context } = backend();
+  context.PropertiesService = { getUserProperties: () => ({ getProperty: k => props.get(k) || null, setProperty: (k, v) => props.set(k, v) }) };
+  context.Session.getActiveUser = () => ({ getEmail: () => 'a@x.com' });
+  const saida = { setWidth(v) { this.l = v; return this; }, setHeight(v) { this.a = v; return this; } };
+  context.HtmlService = { createTemplateFromFile: () => ({ evaluate: () => saida }) };
+  context.SpreadsheetApp.getUi = () => ({ showModalDialog: (html, titulo) => { aberto = [html.l, html.a, titulo]; } });
+  const abrir = () => { context.abrirPainel(); return aberto; };
+  assert.deepEqual(abrir(), [1150, 850, 'Auto Email']);
+  context.salvarTamanhoPainel(980.4, 540);
+  assert.deepEqual(abrir(), [980, 540, 'Auto Email']);
+  context.salvarTamanhoPainel(1, 99999);
+  assert.deepEqual(abrir(), [320, 850, 'Auto Email']);
+  props.set('TAMANHO_PAINEL', 'lixo');
+  assert.deepEqual(abrir(), [1150, 850, 'Auto Email']);
+});
+
+test('nome do sistema não se repete no conteúdo visível do painel', () => {
+  const corpo = painel.split('<body>')[1].split('<script>')[0];
+  assert.doesNotMatch(corpo, /auto ?email/i);
+});

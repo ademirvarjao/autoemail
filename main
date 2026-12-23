@@ -3,7 +3,7 @@
  * AUTO EMAIL - Sistema de Automação de Emails
  * ====================================================================
  * @author Ademir Varjão
- * @version 3.4.0
+ * @version 3.4.1
  * @updated 2026-12-23
  * @copyright 2026 Ademir Varjão. Todos os direitos reservados.
  * @license Proprietária — uso somente mediante autorização prévia e expressa,
@@ -117,12 +117,32 @@ function abrirPainel() {
   const template = HtmlService.createTemplateFromFile('painel');
   template.userEmail = Session.getActiveUser().getEmail();
   
+  const tamanho = tamanhoPainel_();
   const html = template.evaluate()
-    .setWidth(1150)
-    .setHeight(850)
-    .setTitle('📧 Editor e Envio');
+    .setWidth(tamanho.largura)
+    .setHeight(tamanho.altura);
     
   SpreadsheetApp.getUi().showModalDialog(html, 'Auto Email');
+}
+
+// O servidor não conhece a tela do usuário: o painel mede o espaço e informa o tamanho para a próxima abertura.
+function limitarTamanho_(largura, altura) {
+  const limitar = (valor, minimo, maximo) => Math.max(minimo, Math.min(maximo, Math.round(Number(valor)) || maximo));
+  return { largura: limitar(largura, 320, 1150), altura: limitar(altura, 320, 850) };
+}
+
+function tamanhoPainel_() {
+  try {
+    const [largura, altura] = String(PropertiesService.getUserProperties().getProperty('TAMANHO_PAINEL') || '').split('x');
+    return limitarTamanho_(largura, altura);
+  } catch (e) {
+    return limitarTamanho_();
+  }
+}
+
+function salvarTamanhoPainel(largura, altura) {
+  const tamanho = limitarTamanho_(largura, altura);
+  PropertiesService.getUserProperties().setProperty('TAMANHO_PAINEL', `${tamanho.largura}x${tamanho.altura}`);
 }
 
 function mostrarUrlRastreamento() {

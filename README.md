@@ -1,8 +1,8 @@
-# 📧 Auto Email — v3.4.0
+# 📧 Auto Email — v3.4.1
 
 Automação de e-mails personalizados integrada ao Google Sheets, desenvolvida por **Ademir Varjão**. O projeto usa Google Apps Script para compor mensagens HTML, gerenciar templates, enviar mensagens pelo Gmail em lotes retomáveis e registrar os resultados na planilha.
 
-**Versão:** 3.4.0 · **Atualização:** 23/12/2026
+**Versão:** 3.4.1 · **Atualização:** 23/12/2026
 
 **Licença proprietária:** todos os direitos reservados. Uso somente mediante autorização prévia e expressa, por escrito, de Ademir Varjão. Consulte [LICENSE](LICENSE).
 
@@ -56,6 +56,7 @@ Automação de e-mails personalizados integrada ao Google Sheets, desenvolvida p
 | `tests/*.test.cjs` | Testes automatizados com simulação dos serviços Google. |
 | `tests/browser-preview.cjs` | Teste opcional do preview em Chromium. |
 | `tests/browser-editor.cjs` | Teste opcional do editor e das confirmações em Chromium. |
+| `tests/browser-janela.cjs` | Teste opcional do ajuste de tamanho do painel em Chromium. |
 
 Os arquivos `main` e `painel` não têm extensão neste repositório. Não é necessário renomeá-los para copiar o conteúdo ao editor do Apps Script. Os testes não devem ser copiados para lá.
 
@@ -127,7 +128,7 @@ No editor do Apps Script, abra **Serviços > +**, adicione **Gmail API** e mante
 Leia primeiro [Rastreamento e limitações](#rastreamento-e-limitações).
 
 1. Acesse **Implantar > Nova implantação > App da Web**.
-2. Use uma descrição como **Auto Email v3.4.0**.
+2. Use uma descrição como **Auto Email v3.4.1**.
 3. Configure **Executar como: Eu**, usando a conta autorizada responsável pela implantação.
 4. Configure **Quem pode acessar: Qualquer pessoa**, se essa opção for permitida pela organização. O endpoint precisa receber requisições sem login.
 5. Implante e copie a URL terminada em `/exec` para a propriedade de script `URL_WEB_APP` ou para `CONFIG.URL_WEB_APP`.
@@ -242,7 +243,7 @@ Uma aba oculta **não é um controle de acesso**. Gerencie as permissões da pla
 2. Atualize **`main` e `painel` juntos** no Apps Script. Não misture versões do servidor e da interface.
 3. Revise o `CONFIG`, preservando os nomes das abas existentes e usando a URL correta da instalação. Não sobrescreva inadvertidamente configurações personalizadas com os valores do repositório.
 4. Se houver Web App, acesse **Implantar > Gerenciar implantações**, edite a implantação e publique uma **nova versão**, mantendo a URL configurada quando aplicável.
-5. Recarregue a planilha, reautorize os serviços se solicitado e verifique **Sobre**, que deve mostrar **3.4.0**.
+5. Recarregue a planilha, reautorize os serviços se solicitado e verifique **Sobre**, que deve mostrar **3.4.1**.
 6. Valide com poucos contatos controlados: variáveis, filtro, CC, anexo, imagem, teste e fechamento/reabertura do painel.
 
 **Um merge no GitHub não atualiza a instalação no Apps Script.**
@@ -252,6 +253,7 @@ Uma aba oculta **não é um controle de acesso**. Gerencie as permissões da pla
 | Problema | O que verificar |
 | --- | --- |
 | Menu não aparece | Recarregue a planilha; confirme que o script está vinculado a ela e execute `onOpen`, se necessário. |
+| Painel cortado ou fora do centro | O painel se ajusta sozinho após abrir. Na primeira vez em uma tela menor, feche e abra novamente: ele já abre no tamanho certo. |
 | Coluna de e-mail não encontrada | Use `Email`, `E-mail` ou `E mail` na linha 1 da aba selecionada. |
 | Nenhuma linha disponível ou dados incorretos | Confira `ABA_DADOS`, a aba ativa e o filtro comum. Ocultação manual não exclui linhas. |
 | Variável não substituída | Confira o nome do cabeçalho, acentos e pontuação. Variável ausente usa o fallback. |
@@ -284,11 +286,18 @@ Requer bibliotecas de sistema compatíveis com Chromium:
 npm install --no-save --package-lock=false playwright-core@1.65.1 @sparticuz/chromium@153.0.0
 node tests/browser-preview.cjs
 node tests/browser-editor.cjs
+node tests/browser-janela.cjs
 ```
 
-O primeiro verifica bloqueio de scripts/eventos e formulários, imagens, estilos, altura automática e recuperação após erro. O segundo verifica cursor, links, imagens, templates, confirmações e progresso do envio. São dependências **locais de teste**; não as copie para o Apps Script. Caso o navegador não inicie por falta de uma biblioteca nativa, prepare o ambiente de teste antes de executar novamente.
+O primeiro verifica bloqueio de scripts/eventos e formulários, imagens, estilos, altura automática e recuperação após erro. O segundo verifica cursor, links, imagens, templates, confirmações e progresso do envio. O terceiro verifica o ajuste da janela em vários tamanhos. São dependências **locais de teste**; não as copie para o Apps Script. Caso o navegador não inicie por falta de uma biblioteca nativa, prepare o ambiente de teste antes de executar novamente.
 
 ## Histórico de versões
+
+### 3.4.1 — 23/12/2026
+
+- O painel se ajusta ao tamanho da janela do navegador, inclusive com zoom, e lembra o tamanho para a próxima abertura.
+- O layout se reorganiza em janelas baixas ou estreitas, sem esconder botões.
+- O nome do sistema aparece somente na barra da janela e em **Sobre**, sem repetição dentro do painel.
 
 ### 3.4.0 — 23/12/2026
 
